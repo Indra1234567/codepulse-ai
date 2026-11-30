@@ -81,7 +81,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
  * Re-indexes a repository's code files into PostgreSQL pgvector.
  */
 export async function indexRepositoryFiles(
-  repoId: string,
+  repoName: string,
   files: CodeFileInput[]
 ): Promise<number> {
   const allChunks = files.flatMap((file) =>
@@ -89,7 +89,7 @@ export async function indexRepositoryFiles(
   );
 
   // Clear stale embeddings for this repository before inserting fresh chunks
-  await prisma.codeChunk.deleteMany({ where: { repoId } });
+  await prisma.codeChunk.deleteMany({ where: { repoName } });
 
   let indexedCount = 0;
   for (const chunk of allChunks) {
@@ -100,8 +100,8 @@ export async function indexRepositoryFiles(
     const id = crypto.randomUUID();
 
     await prisma.$executeRaw`
-      INSERT INTO "CodeChunk" ("id", "repoId", "filePath", "content", "embedding", "createdAt")
-      VALUES (${id}, ${repoId}, ${chunk.filePath}, ${chunk.content}, ${vectorLiteral}::vector, NOW())
+      INSERT INTO "CodeChunk" ("id", "repoName", "filePath", "content", "embedding")
+      VALUES (${id}, ${repoName}, ${chunk.filePath}, ${chunk.content}, ${vectorLiteral}::vector)
     `;
     indexedCount++;
   }
@@ -114,7 +114,7 @@ export async function indexRepositoryFiles(
  * using pgvector cosine distance (<=>). Similarity = 1 - cosine_distance.
  */
 export async function searchSimilarCode(
-  repoId: string,
+  repoName: string,
   query: string,
   limit = 4
 ): Promise<RetrievedChunk[]> {
@@ -128,7 +128,7 @@ export async function searchSimilarCode(
       "content",
       1 - ("embedding" <=> ${vectorLiteral}::vector) AS "similarity"
     FROM "CodeChunk"
-    WHERE "repoId" = ${repoId}
+    WHERE "repoName" = ${repoName}
       AND "embedding" IS NOT NULL
     ORDER BY "embedding" <=> ${vectorLiteral}::vector ASC
     LIMIT ${limit}
