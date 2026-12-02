@@ -2,6 +2,8 @@ import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/db';
 import { indexRepositoryFiles, searchSimilarCode } from '../services/rag.service';
+import { generatePullRequestReview } from '../services/review.service';  
+
 
 const router = Router();
 
@@ -240,6 +242,45 @@ router.post('/search/code', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error running semantic code search:', error);
     res.status(500).json({ error: 'Failed to search codebase embeddings' });
+  }
+});
+
+
+const triggerReviewBodySchema = z.object({
+  diff: z.string().optional(),
+});
+
+// 7. POST /api/pull-requests/:id/review - Run RAG-grounded AI code review on a PR
+router.post('/pull-requests/:id/review', async (req: Request, res: Response) => {
+  const parsedId = z.string().uuid().safeParse(req.params.id);
+  if (!parsedId.success) {
+    res.status(400).json({ error: 'Invalid pull request UUID format' });
+    return;
+  }
+
+  const parsedBody = triggerReviewBodySchema.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
+    res.status(400).json({
+      error: 'Invalid request body',
+      details: parsedBody.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const result = await generatePullRequestReview({
+      pullRequestId: parsedId.data,
+      diff: parsedBody.data.diff,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    if (error instanceof Error && error.message === 'PULL_REQUEST_NOT_FOUND') {
+      res.status(404).json({ error: 'Pull request not found' });
+      return;
+    }
+    console.error('Error generating AI pull request review:', error);
+    res.status(500).json({ error: 'Failed to generate AI code review' });
   }
 });
 
