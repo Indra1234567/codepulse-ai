@@ -80,6 +80,7 @@ export async function generateEmbedding(text: string): Promise<number[]> {
 /**
  * Re-indexes a repository's code files into PostgreSQL pgvector.
  */
+// the function is using pre-defined function of creating chunks and then inserting the semantic vector in the prisma db
 export async function indexRepositoryFiles(
   repoName: string,
   files: CodeFileInput[]

@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { z } from 'zod';
 import { prisma } from '../config/db';
+import { indexRepositoryFiles, searchSimilarCode } from '../services/rag.service';
 
 const router = Router();
 
@@ -46,7 +47,6 @@ router.get('/repositories', async (_req: Request, res: Response) => {
         _count: {
           select: {
             pullRequests: true,
-            codeChunks: true,
           },
         },
       },
@@ -144,6 +144,102 @@ router.get('/pull-requests/:id', async (req: Request, res: Response) => {
   } catch (error) {
     console.error('Error fetching pull request details:', error);
     res.status(500).json({ error: 'Failed to fetch pull request details' });
+  }
+});
+
+
+// New Code 
+
+const indexRepoBodySchema = z.object({
+  files: z
+    .array(
+      z.object({
+        filePath: z.string().min(1),
+        content: z.string().min(1),
+      })
+    )
+    .min(1, 'Provide at least one code file to index'),
+});
+
+const searchCodeBodySchema = z.object({
+  repoName: z.string().min(1),
+  query: z.string().min(2),
+  limit: z.number().int().min(1).max(10).default(4),
+});
+
+
+// 5. POST /api/repositories/:id/index - Chunk & embed repository code into pgvector
+router.post('/repositories/:id/index', async (req: Request, res: Response) => {
+  const parsedId = z.string().uuid().safeParse(req.params.id);
+  if (!parsedId.success) {
+    res.status(400).json({ error: 'Invalid repository UUID format' });
+    return;
+  }
+
+  const parsedBody = indexRepoBodySchema.safeParse(req.body);
+  if (!parsedBody.success) {
+    res.status(400).json({
+      error: 'Invalid request body',
+      details: parsedBody.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const repo = await prisma.repository.findUnique({
+      where: { id: parsedId.data },
+    });
+
+    if (!repo) {
+      res.status(404).json({ error: 'Repository not found' });
+      return;
+    }
+
+    // Pass repo.name to match CodeChunk.repoName in schema.prisma
+    const indexedChunks = await indexRepositoryFiles(
+      repo.name,
+      parsedBody.data.files
+    );
+
+    res.status(200).json({
+      message: `Indexed ${indexedChunks} code chunks for ${repo.name}`,
+      repositoryId: repo.id,
+      repoName: repo.name,
+      indexedChunks,
+    });
+  } catch (error) {
+    console.error('Error indexing repository files:', error);
+    res.status(500).json({ error: 'Failed to index repository code' });
+  }
+});
+
+
+// 6. POST /api/search/code - Semantic similarity search across indexed code chunks
+router.post('/search/code', async (req: Request, res: Response) => {
+  const parsed = searchCodeBodySchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({
+      error: 'Invalid search payload',
+      details: parsed.error.flatten(),
+    });
+    return;
+  }
+
+  try {
+    const matches = await searchSimilarCode(
+      parsed.data.repoName,
+      parsed.data.query,
+      parsed.data.limit
+    );
+
+    res.status(200).json({
+      repoName: parsed.data.repoName,
+      query: parsed.data.query,
+      matches,
+    });
+  } catch (error) {
+    console.error('Error running semantic code search:', error);
+    res.status(500).json({ error: 'Failed to search codebase embeddings' });
   }
 });
 
