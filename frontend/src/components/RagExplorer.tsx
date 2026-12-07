@@ -114,7 +114,9 @@ export function RagExplorer({
       const res = await api.searchCode(activeRepo.name, query.trim(), limit);
       const rawResults = Array.isArray(res)
         ? res
-        : (res as { results?: SearchMatch[] })?.results ?? [];
+        : (res as { matches?: SearchMatch[]; results?: SearchMatch[] })?.matches ??
+          (res as { results?: SearchMatch[] })?.results ??
+          [];
       setMatches(rawResults);
     } catch (err) {
       setSearchError(
