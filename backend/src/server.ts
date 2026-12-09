@@ -33,11 +33,14 @@ app.use('/api' , apiRoutes)
 app.get('/api/health', async (_req: Request, res: Response) => {
   try {
     await prisma.$queryRaw`SELECT 1`;
+    const startTime = Date.now();
     res.status(200).json({
       status: 'healthy',
       service: 'CodePulse AI Backend',
       database: 'connected',
       timestamp: new Date().toISOString(),
+      latencyMs: Date.now() - startTime,
+      uptimeSeconds: Math.floor(process.uptime()),
     });
   } catch (error) {
     console.error('Database health check failed:', error);
