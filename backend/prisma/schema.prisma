@@ -27,6 +27,7 @@ model PullRequest {
   title            String
   status           String     @default("PENDING")
   aiSummary        String?
+  suggestions      Json       @default("[]")
   createdAt        DateTime   @default(now())
 
   @@index([repoId, prNumber])
@@ -37,7 +38,7 @@ model CodeChunk {
   repoName  String
   filePath  String
   content   String
-  embedding Unsupported("vector(1536)")?
+  embedding Unsupported("vector(1536)")? 
 
   @@index([repoName])
 }
