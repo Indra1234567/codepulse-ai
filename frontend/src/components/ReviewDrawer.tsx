@@ -11,19 +11,38 @@ import {
   ChevronRight,
   Clock,
   Copy,
+  Database,
   FileCode2,
   Loader2,
   Sparkles,
   X,
 } from 'lucide-react';
 import { api } from '@/lib/api';
-import { PullRequest } from '@/types';
+import { CodeSuggestion, PullRequest } from '@/types';
 
 interface ReviewDrawerProps {
   pullRequest: PullRequest | null;
   onClose: () => void;
   onReviewCompleted: (updatedPr: PullRequest) => void;
 }
+
+const SEVERITY_STYLES: Record<
+  CodeSuggestion['severity'],
+  { badge: string; border: string }
+> = {
+  HIGH: {
+    badge: 'bg-red-500/15 text-red-300 border-red-500/30',
+    border: 'border-red-500/25',
+  },
+  MEDIUM: {
+    badge: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+    border: 'border-amber-500/25',
+  },
+  LOW: {
+    badge: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    border: 'border-[var(--border-subtle)]',
+  },
+};
 
 export function ReviewDrawer({
   pullRequest,
@@ -35,6 +54,9 @@ export function ReviewDrawer({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedSuggestionIdx, setCopiedSuggestionIdx] = useState<number | null>(
+    null
+  );
   const [retrievedContext, setRetrievedContext] = useState<
     Array<{ filePath: string; similarity: number }>
   >([]);
@@ -44,6 +66,7 @@ export function ReviewDrawer({
     setShowDiffInput(pullRequest?.status === 'PENDING');
     setError(null);
     setCopied(false);
+    setCopiedSuggestionIdx(null);
     setRetrievedContext([]);
   }, [pullRequest?.id, pullRequest?.status]);
 
@@ -59,6 +82,10 @@ export function ReviewDrawer({
   }, [pullRequest, onClose]);
 
   if (!pullRequest) return null;
+
+  const suggestions: CodeSuggestion[] = Array.isArray(pullRequest.suggestions)
+    ? pullRequest.suggestions
+    : [];
 
   const handleTriggerReview = async () => {
     setSubmitting(true);
@@ -82,6 +109,12 @@ export function ReviewDrawer({
     await navigator.clipboard.writeText(pullRequest.aiSummary);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const handleCopySuggestionCode = async (code: string, index: number) => {
+    await navigator.clipboard.writeText(code);
+    setCopiedSuggestionIdx(index);
+    setTimeout(() => setCopiedSuggestionIdx(null), 2000);
   };
 
   return (
@@ -219,7 +252,7 @@ export function ReviewDrawer({
                   rows={5}
                   value={diffInput}
                   onChange={(e) => setDiffInput(e.target.value)}
-                  placeholder="Paste raw unified git diff here, or leave blank to review using repository metadata..."
+                  placeholder="Paste raw unified git diff here, or leave blank to auto-fetch the live GitHub PR diff..."
                   spellCheck={false}
                   className="w-full rounded-md bg-[var(--bg-canvas)] border border-[var(--border-subtle)] focus:border-emerald-500/50 p-2.5 text-xs font-mono text-zinc-200 placeholder:text-[var(--text-muted)] focus:outline-none"
                 />
@@ -237,11 +270,145 @@ export function ReviewDrawer({
             </div>
           )}
 
-          {/* AI Review Report */}
+          {/* Structured Line-by-Line Diff Suggestions */}
+          {suggestions.length > 0 && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
+                  Line-by-Line Code Suggestions ({suggestions.length})
+                </span>
+              </div>
+
+              <div className="space-y-3">
+                {suggestions.map((item, idx) => {
+                  const style =
+                    SEVERITY_STYLES[item.severity] || SEVERITY_STYLES.LOW;
+                  const originalLines = item.originalCode
+                    ? item.originalCode.split('\n')
+                    : [];
+                  const suggestedLines = item.suggestedCode
+                    ? item.suggestedCode.split('\n')
+                    : [];
+
+                  return (
+                    <div
+                      key={`${item.filePath}-${item.lineNumber}-${idx}`}
+                      className={`rounded-lg bg-[var(--bg-canvas)] border ${style.border} overflow-hidden`}
+                    >
+                      {/* Suggestion Card Header */}
+                      <div className="px-3.5 py-2.5 bg-[var(--bg-surface-2)] border-b border-[var(--border-subtle)] flex items-center justify-between gap-2 flex-wrap">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${style.badge}`}
+                          >
+                            {item.severity}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-xs font-mono text-zinc-200 truncate">
+                            <FileCode2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <span className="truncate">{item.filePath}</span>
+                            {item.lineNumber > 0 && (
+                              <span className="text-[var(--text-muted)]">
+                                :{item.lineNumber}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {item.ragSource && (
+                            <span
+                              title={`Grounded by RAG context: ${item.ragSource}`}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-300 border border-emerald-500/20"
+                            >
+                              <Database className="w-2.5 h-2.5" />
+                              <span className="truncate max-w-[140px]">
+                                {item.ragSource}
+                              </span>
+                            </span>
+                          )}
+
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleCopySuggestionCode(item.suggestedCode, idx)
+                            }
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium text-[var(--text-secondary)] hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-[var(--border-subtle)] transition-colors"
+                          >
+                            {copiedSuggestionIdx === idx ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-400" />
+                                <span className="text-emerald-400">
+                                  Copied Fix
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy Fix</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Explanation */}
+                      <div className="px-3.5 py-2.5 border-b border-[var(--border-subtle)]">
+                        <p className="text-xs font-semibold text-zinc-100">
+                          {item.title}
+                        </p>
+                        <p className="mt-1 text-xs leading-5 text-[var(--text-secondary)]">
+                          {item.reason}
+                        </p>
+                      </div>
+
+                      {/* Red / Green Unified Git Diff Block */}
+                      <div className="font-mono text-[11px] leading-5 overflow-x-auto divide-y divide-white/[0.03]">
+                        {originalLines.length > 0 && (
+                          <div className="bg-red-950/35 py-1.5">
+                            {originalLines.map((line, lineIdx) => (
+                              <div
+                                key={`orig-${lineIdx}`}
+                                className="px-3.5 flex gap-3 text-red-200/90 whitespace-pre"
+                              >
+                                <span className="select-none text-red-400 font-semibold">
+                                  -
+                                </span>
+                                <span>{line}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {suggestedLines.length > 0 && (
+                          <div className="bg-emerald-950/35 py-1.5">
+                            {suggestedLines.map((line, lineIdx) => (
+                              <div
+                                key={`sugg-${lineIdx}`}
+                                className="px-3.5 flex gap-3 text-emerald-200 whitespace-pre"
+                              >
+                                <span className="select-none text-emerald-400 font-semibold">
+                                  +
+                                </span>
+                                <span>{line}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* AI Review Summary Report */}
           <div>
             <div className="flex items-center justify-between mb-3">
               <span className="text-[11px] font-medium uppercase tracking-wider text-[var(--text-muted)]">
-                AI Code Review Report
+                {suggestions.length > 0
+                  ? 'Executive Summary'
+                  : 'AI Code Review Report'}
               </span>
 
               {pullRequest.aiSummary && (
@@ -339,7 +506,12 @@ export function ReviewDrawer({
                   No AI review generated yet
                 </p>
                 <p className="mt-1 text-xs text-[var(--text-secondary)] max-w-sm mx-auto">
-                  Click <span className="text-emerald-400 font-medium">Run AI Review</span> above to retrieve relevant repository chunks from pgvector and generate a Gemini code review.
+                  Click{' '}
+                  <span className="text-emerald-400 font-medium">
+                    Run AI Review
+                  </span>{' '}
+                  above to retrieve relevant repository chunks from pgvector and
+                  generate a Gemini code review.
                 </p>
               </div>
             )}
