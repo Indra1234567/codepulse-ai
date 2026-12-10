@@ -21,6 +21,7 @@ export interface PullRequest {
   repositoryId: string;
   repository: Repository;
   createdAt: string;
+  suggestions?: CodeSuggestion[];
   updatedAt: string;
 }
 
@@ -63,4 +64,16 @@ export interface ReviewResponse {
     filePath: string;
     similarity: number;
   }>;
+  suggestions?: CodeSuggestion[];
+}
+
+export interface CodeSuggestion {
+  filePath: string;
+  lineNumber: number;
+  severity: 'HIGH' | 'MEDIUM' | 'LOW';
+  title: string;
+  reason: string;
+  originalCode: string;
+  suggestedCode: string;
+  ragSource?: string | null;
 }
