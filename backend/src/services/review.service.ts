@@ -219,10 +219,10 @@ export async function generatePullRequestReview({
     const fetchedDiff = manualDiff
       ? null
       : await fetchGitHubPrDiff(
-          pr.repository.owner,
-          pr.repository.name,
-          pr.prNumber,
-        );
+        pr.repository.owner,
+        pr.repository.name,
+        pr.prNumber,
+      );
 
     const effectiveDiff = manualDiff || fetchedDiff;
     if (!effectiveDiff) {
@@ -235,10 +235,10 @@ export async function generatePullRequestReview({
     const changedFilesBlock = manualDiff
       ? ""
       : await fetchChangedFileContents(
-          pr.repository.owner,
-          pr.repository.name,
-          pr.prNumber,
-        );
+        pr.repository.owner,
+        pr.repository.name,
+        pr.prNumber,
+      );
 
     // 3. Retrieve relevant codebase chunks from pgvector for RAG grounding
     const searchQuery = `${pr.title}\n${effectiveDiff.slice(0, 1500)}`;
@@ -251,11 +251,11 @@ export async function generatePullRequestReview({
     const contextBlock =
       relatedChunks.length > 0
         ? relatedChunks
-            .map(
-              (chunk, idx) =>
-                `### Context ${idx + 1}: \`${chunk.filePath}\` (similarity: ${chunk.similarity.toFixed(2)})\n\`\`\`typescript\n${chunk.content}\n\`\`\``,
-            )
-            .join("\n\n")
+          .map(
+            (chunk, idx) =>
+              `### Context ${idx + 1}: \`${chunk.filePath}\` (similarity: ${chunk.similarity.toFixed(2)})\n\`\`\`typescript\n${chunk.content}\n\`\`\``,
+          )
+          .join("\n\n")
         : "No indexed codebase context available yet.";
 
     const prUrl = pr.repository.url
@@ -282,16 +282,21 @@ ${effectiveDiff}
 
 ## Instructions
 1. Write a concise Markdown \`summary\` (2-4 sentences covering overall impact, security posture, and architectural fit).
-2. Return a list of concrete, line-level \`suggestions\` for any bugs, security flaws, edge cases, or optimizations found in the diff:
-  - \`filePath\`: exact relative path from the diff (e.g., "backend/src/server.ts").
-  - \`lineNumber\`: starting line number in the new version of the file (use 0 if unknown).
-  - \`severity\`: "HIGH" (security/crash/data loss), "MEDIUM" (bug/performance/validation), or "LOW" (readability/cleanup).
-  - \`title\`: short 4-8 word issue headline.
-  - \`reason\`: clear explanation of why this change is needed.
-  - \`originalCode\`: exact snippet from the PR diff being replaced (without leading '+' diff markers).
-  - \`suggestedCode\`: clean, drop-in replacement code matching the repository's style.
-  - \`ragSource\`: file path from the Retrieved Context above if that context informed the suggestion, otherwise null.
-3. If the code is clean and has no issues, return an empty \`suggestions\` array.`;
+2. Thoroughly audit every changed line and return concrete, line-level \`suggestions\` for:
+   - Type safety (e.g., usage of \`any\`, unsafe casts)
+   - Reliability & resilience (e.g., missing \`fetch\` timeouts / \`AbortSignal.timeout\`, linear vs. exponential backoff with jitter, silent catches)
+   - Security & validation (e.g., missing env validation, unvalidated external JSON, sensitive data in logs)
+   - Edge cases & maintainability (e.g., hardcoded limits, duplicate logic, missing cleanup)
+   Each suggestion must include:
+   - \`filePath\`: exact relative path from the diff (e.g., "backend/src/services/review.service.ts").
+   - \`lineNumber\`: starting line number in the new version of the file (use 0 if unknown).
+   - \`severity\`: "HIGH" (security/crash/data loss), "MEDIUM" (bug/performance/reliability), or "LOW" (type safety/readability/cleanup).
+   - \`title\`: short 4-8 word issue headline.
+   - \`reason\`: clear explanation of why this change is needed.
+   - \`originalCode\`: exact snippet from the PR diff being replaced (without leading '+' diff markers).
+   - \`suggestedCode\`: clean, drop-in replacement code matching the repository's style.
+   - \`ragSource\`: file path from the Retrieved Context above if that context informed the suggestion, otherwise null.
+3. Only return an empty \`suggestions\` array if the PR contains zero executable code changes (e.g., typo/README-only). For real code changes, aim to return 2–5 actionable suggestions ordered by severity.`;
 
     const response = await generateWithRetry({
       model: "gemini-3.5-flash-lite",
